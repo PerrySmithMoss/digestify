@@ -1,0 +1,31 @@
+# Ignore Go build artifacts
+*.exe
+*.test
+*.out
+
+# Git & VCS
+.git/
+.gitignore
+
+# Dependency folders
+node_modules/
+vendor/
+
+# Logs
+*.log
+logs/
+*.pid
+
+# Build cache
+dist/
+build/
+uploads/
+
+# Editor-specific
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets (never copy into container)
+.env
+secrets/

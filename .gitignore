@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Node.js & Next.js (client)
+node_modules/
+.next/
+.env
+.env.local
+
+# Go (server)
+bin/
+*.log
+*.test
+*.out
+
+# Docker
+uploads/
+secrets/
+*.env
+*.env.*
+
+# Misc
+*.swp
+*.swo
+*.tmp
+*.bak

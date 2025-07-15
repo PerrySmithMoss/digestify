@@ -1,0 +1,67 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.out
+*.so
+*.dylib
+*.test
+*.out
+cmd/migrate/migrator
+.air.toml
+
+# Go build artifacts
+/bin/
+/pkg/
+/dist/
+/build/
+*.o
+*.a
+
+# Vendor directory (if you are using Go modules, you may want to include it for reproducibility)
+vendor/
+
+# Environment & config files
+.env
+*.local
+config.yaml
+
+# Logs and debugging
+build-errors.log
+*.log
+*.trace
+*.prof
+*.bench
+build-errors.log
+
+# IDE/editor files
+# VS Code
+.vscode/
+/.vscode/*
+
+# JetBrains (e.g., GoLand)
+.idea/
+*.iml
+
+# macOS system files
+.DS_Store
+
+# Node.js dependencies (for mixed projects that may include JavaScript or frontend code)
+node_modules/
+
+# Temporary files
+*.swp
+*~
+/tmp/
+
+# Coverage and testing
+coverage.out
+coverage/
+*.coverprofile
+
+# Docker and container files
+docker-compose.override.yml
+*.pid
+
+# Generated API docs or OpenAPI files (if applicable)
+docs/generated/
