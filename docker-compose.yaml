@@ -5,13 +5,10 @@ services:
     image: postgres:17.4
     ports:
       - "5432:5432"
-    secrets:
-      - postgres_user
-      - postgres_password
     environment:
-      - POSTGRES_DB=digestify
-      - POSTGRES_USER_FILE=/run/secrets/postgres_user
-      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      POSTGRES_DB: digestify
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
     networks:
       - digestify_network
     volumes:
