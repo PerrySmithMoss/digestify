@@ -1,20 +1,57 @@
 package main
 
 import (
+	"fmt"
 	"log"
-	"net/http"
+
+	"github.com/joho/godotenv"
+	"github.com/rs/cors"
+
+	"github.com/PerrySmithMoss/digestify/internal/config"
+	"github.com/PerrySmithMoss/digestify/internal/db"
+	"github.com/PerrySmithMoss/digestify/internal/store"
 )
 
 func main() {
-	mux := http.NewServeMux()
+	err := godotenv.Load()
+	if err != nil {
+		log.Fatalf("Error loading .env file")
+	}
 
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("OK"))
+	cfg := config.Load()
+
+	// init db
+	postgresqlDbAddr := fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=%s",
+		cfg.DB.DBUser, cfg.DB.DBPassword, cfg.DB.DBHost, cfg.DB.DBName, cfg.DB.DBSslMode)
+
+	db, err := db.New(
+		postgresqlDbAddr,
+		cfg.DB.DBMaxOpenConnections,
+		cfg.DB.DBMaxIdleConnections,
+		cfg.DB.DBMaxIdleTime,
+	)
+	if err != nil {
+		log.Panic(err)
+	}
+
+	defer db.Close()
+	log.Printf("DB connection established 👍")
+
+	corsHandler := cors.New(cors.Options{
+		AllowedOrigins:   cfg.Cors.AllowedOrigins,
+		AllowedMethods:   cfg.Cors.AllowedMethods,
+		AllowedHeaders:   cfg.Cors.AllowedHeaders,
+		AllowCredentials: cfg.Cors.AllowCredentials,
 	})
 
-	log.Println("Server running on port 5570")
-	err := http.ListenAndServe(":5570", mux)
-	if err != nil {
-		log.Fatalf("Server failed: %v", err)
+	store := store.NewStorage(db)
+
+	app := &application{
+		cfg:   cfg,
+		store: store,
+		cors:  corsHandler,
 	}
+	hdl := app.mount()
+
+	log.Fatal(app.run(hdl))
 }
