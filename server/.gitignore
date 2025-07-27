@@ -12,7 +12,6 @@ cmd/migrate/migrator
 
 # Go build artifacts
 /bin/
-/pkg/
 /dist/
 /build/
 *.o

@@ -15,6 +15,7 @@ const (
 	DefaultDBUser      = "admin"
 	DefaultDBPassword  = "adminpassword"
 	DefaultDBName      = "digestify"
+	DefaultMqDsn       = "amqp://root:root@localhost:5672/"
 	DefaultTokenSecret = "example"
 )
 
@@ -51,6 +52,10 @@ func (db DBConfig) DSN() string {
 	)
 }
 
+type MQConfig struct {
+	DSN string
+}
+
 type TokenClaimsConfig struct {
 	Secret string
 	Iss    string
@@ -80,6 +85,7 @@ type Auth struct {
 type Config struct {
 	App  AppConfig
 	DB   DBConfig
+	MQ   MQConfig
 	Auth Auth
 	Cors CorsConfig
 }
@@ -104,6 +110,9 @@ func Load() *Config {
 			DBMaxIdleConnections: env.GetEnvAsInt("DB_MAX_IDLE_CONNS", 30),
 			DBMaxIdleTime:        env.GetEnv("DB_MAX_IDLE_TIME", "15m"),
 			DBSslMode:            env.GetEnv("DB_SSL_ENABLED", "disable"),
+		},
+		MQ: MQConfig{
+			DSN: env.GetEnv("MQ_DSN", DefaultMqDsn),
 		},
 		Cors: CorsConfig{
 			AllowedOrigins:   env.GetEnvAsSlice("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000"}),

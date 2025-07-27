@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/model"
@@ -31,4 +32,12 @@ func (s *SummaryService) GetSummaryByID(ctx context.Context, id uuid.UUID) (*mod
 	}
 
 	return summary, nil
+}
+
+func (s *SummaryService) ProcessTask(data []byte) error {
+	// TODO: Unmarshal the task and perform the summarisation logic
+	log.Println("ProcessTask called with data:", string(data))
+
+	// Example: Save to DB or kick off a summarisation pipeline
+	return nil
 }
