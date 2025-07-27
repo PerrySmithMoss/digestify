@@ -1,10 +1,10 @@
-package mq
+package mqhelpers
 
 import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-func PublishSummariseTask(ch *amqp.Channel, queueName string, payload []byte) error {
+func Publish(ch *amqp.Channel, queueName string, payload []byte) error {
 	_, err := ch.QueueDeclare(
 		queueName, true, false, false, false, nil,
 	)
