@@ -9,6 +9,7 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/config"
 	"github.com/PerrySmithMoss/digestify/internal/db"
 	"github.com/joho/godotenv"
+	"github.com/pressly/goose/v3"
 )
 
 func main() {
@@ -18,7 +19,24 @@ func main() {
 
 	action := flag.String("action", "up", "Migration action (up, down, reset, status, to)")
 	version := flag.Int64("version", 0, "Version to migrate to (only for 'to' action)")
+	name := flag.String("name", "", "Name for the new migration (only for 'create' action)")
+	migrationType := flag.String("type", "sql", "Type of migration to create (sql or go)")
+
 	flag.Parse()
+
+	if *action == "create" && *name == "" {
+		log.Fatal("You must specify a --name for the 'create' action")
+	}
+
+	var mType goose.MigrationType
+	switch *migrationType {
+	case "sql":
+		mType = goose.TypeSQL
+	case "go":
+		mType = goose.TypeGo
+	default:
+		log.Fatalf("Invalid migration type: %s. Must be 'sql' or 'go'.", *migrationType)
+	}
 
 	cfg := config.Load()
 
@@ -34,6 +52,8 @@ func main() {
 	defer cancel()
 
 	switch *action {
+	case "create":
+		err = migrationService.RunGooseCreate(ctx, *name, mType)
 	case "up":
 		err = migrationService.MigrateUp(ctx)
 	case "down":

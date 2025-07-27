@@ -2,20 +2,6 @@
 
 Digestify is a full-stack application that allows users to upload or link to audio/video content (YouTube, Instagram, Twitter, etc.), and automatically generates a summarized TL;DR using AI.
 
----
-
-## 🛠️ Stack
-
-### Frontend
-
-TypeScript Next.js frontend found inside `client/` directory.
-
-### Backend
-
-Go backend API found inside `server/` directory.
-
----
-
 ## 🚀 Features
 
 - 🎥 Upload or link to audio/video
@@ -25,13 +11,21 @@ Go backend API found inside `server/` directory.
 - 🗃️ Local PostgreSQL and Redis setup
 - 🐳 Fully Dockerized (client + server)
 
-# Project Structure Overview
+---
 
-This Go API project follows a **modular, domain-driven layout** designed for scalability, maintainability, and separation of concerns. It adheres to best practices inspired by large Go teams (e.g., Uber, Monzo, Go Cloud) and is suitable for monoliths or evolving microservices.
+## Frontend
+
+TypeScript Next.js frontend found inside `client/` directory.
 
 ---
 
-## ✅ Design Justifications
+## Backend
+
+Go backend API found inside `server/` directory.
+
+This Go API project follows a **modular, domain-driven layout** designed for scalability, maintainability, and separation of concerns. It adheres to best practices inspired by large Go teams (e.g., Uber, Monzo, Go Cloud) and is suitable for monoliths or evolving microservices.
+
+## Design Justifications
 
 ### 1. `cmd/api/main.go`
 
@@ -466,3 +460,101 @@ This schema balances several competing concerns:
 - **Business viability** through comprehensive usage tracking
 
 The design enables Digestify to start as an MVP while scaling to enterprise-level usage without major architectural changes.
+
+---
+
+## 🛠️ Migrator CLI
+
+The Migrator CLI is a command-line tool used to manage database schema migrations for the project. It uses [Goose](https://github.com/pressly/goose) as the migration engine and supports common actions such as applying, rolling back, resetting, and checking migration status.
+
+### 🧱 Building the Migrator CLI
+
+To compile the migrator tool into a standalone binary:
+
+```bash
+go build -o bin/migrate ./cmd/migrate
+```
+
+This will produce an executable binary at `./bin/migrate`.
+
+> 💡 Tip: Add bin/ to your .gitignore if you don’t want to commit compiled binaries.
+
+For cross-compiling (e.g. building for Linux on macOS):
+
+```bash
+GOOS=linux GOARCH=amd64 go build -o bin/migrate ./cmd/migrate
+```
+
+### 📦 Usage
+
+Run the migrator with:
+
+```bash
+go run ./cmd/migrate --action <action> [--version <version> | --name <name>]
+```
+
+### ⚙️ Available Actions
+
+| Action   | Description                                                      |
+| -------- | ---------------------------------------------------------------- |
+| `create` | Create a new migration file (requires `--name`).                 |
+| `up`     | Apply all pending migrations.                                    |
+| `down`   | Roll back the most recent migration.                             |
+| `reset`  | Roll back all migrations, then reapply all of them.              |
+| `status` | Print the current migration status.                              |
+| `to`     | Migrate up or down to a specific version (requires `--version`). |
+
+### 🧪 Example Commands
+
+```bash
+# Create a migration
+go run ./cmd/migrate --action create --name create_users_table
+```
+
+```bash
+# Run all migrations
+go run ./cmd/migrate --action up
+```
+
+```bash
+# Roll back the last migration
+go run ./cmd/migrate --action down
+```
+
+```bash
+# Reset the database (down + up)
+Reset the database (down + up)
+go run ./cmd/migrate --action reset
+```
+
+```bash
+# Check current migration status
+Check current migration status
+go run ./cmd/migrate --action status
+```
+
+```bash
+# Migrate to a specific version
+Migrate to a specific version
+go run ./cmd/migrate --action to --version <20250727120000>
+```
+
+### 📁 Migration Files
+
+Migration files are stored in the `./migrations` directory and follow the naming convention:
+
+```pgsql
+<timestamp>_<name>.sql
+```
+
+You can generate new migrations using the migrate CLI:
+
+```bash
+go run ./cmd/migrate --action create --name new_migration --type <sql|go>
+```
+
+### 📌 Notes
+
+- The migrator loads environment variables from .env using [godotenv](https://github.com/joho/godotenv)
+- Database connection config is pulled from the project's config package
+- The CLI includes a locking mechanism to prevent concurrent migrations

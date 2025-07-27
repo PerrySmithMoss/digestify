@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -14,6 +15,8 @@ import (
 type MigrationService struct {
 	db *sql.DB
 }
+
+const MIGRATIONS_DIR string = "./migrations"
 
 func NewMigrationService(dbURL string) (*MigrationService, error) {
 	db, err := sql.Open("postgres", dbURL)
@@ -27,7 +30,21 @@ func NewMigrationService(dbURL string) (*MigrationService, error) {
 		return nil, fmt.Errorf("failed to set dialect: %v", err)
 	}
 
+	if err := ensureMigrationsDir(); err != nil {
+		return nil, fmt.Errorf("failed to create migrations directory: %v", err)
+	}
+
 	return &MigrationService{db: db}, nil
+}
+
+func ensureMigrationsDir() error {
+	if _, err := os.Stat(MIGRATIONS_DIR); os.IsNotExist(err) {
+		log.Printf("Migrations directory does not exist. Creating: %s\n", MIGRATIONS_DIR)
+		if err := os.MkdirAll(MIGRATIONS_DIR, 0755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // acquireLock tries to acquire a migration lock with a timeout
@@ -99,9 +116,18 @@ func (ms *MigrationService) executeWithLock(ctx context.Context, operation func(
 	return operation()
 }
 
+func (ms *MigrationService) RunGooseCreate(ctx context.Context, name string, migrationType goose.MigrationType) error {
+	return ms.executeWithLock(ctx, func() error {
+		if err := goose.Create(ms.db, MIGRATIONS_DIR, name, string(migrationType)); err != nil {
+			return fmt.Errorf("failed to create %v %v migration: %v", migrationType, name, err)
+		}
+		return nil
+	})
+}
+
 func (ms *MigrationService) MigrateUp(ctx context.Context) error {
 	return ms.executeWithLock(ctx, func() error {
-		if err := goose.Up(ms.db, "./migrations"); err != nil {
+		if err := goose.Up(ms.db, MIGRATIONS_DIR); err != nil {
 			return fmt.Errorf("failed to run migrations: %v", err)
 		}
 		return nil
@@ -110,7 +136,7 @@ func (ms *MigrationService) MigrateUp(ctx context.Context) error {
 
 func (ms *MigrationService) MigrateDown(ctx context.Context) error {
 	return ms.executeWithLock(ctx, func() error {
-		if err := goose.Down(ms.db, "./migrations"); err != nil {
+		if err := goose.Down(ms.db, MIGRATIONS_DIR); err != nil {
 			return fmt.Errorf("failed to rollback migrations: %v", err)
 		}
 		return nil
@@ -119,7 +145,7 @@ func (ms *MigrationService) MigrateDown(ctx context.Context) error {
 
 func (ms *MigrationService) MigrateTo(ctx context.Context, version int64) error {
 	return ms.executeWithLock(ctx, func() error {
-		if err := goose.UpTo(ms.db, "./migrations", version); err != nil {
+		if err := goose.UpTo(ms.db, MIGRATIONS_DIR, version); err != nil {
 			return fmt.Errorf("failed to migrate to version %d: %v", version, err)
 		}
 		return nil
@@ -128,7 +154,7 @@ func (ms *MigrationService) MigrateTo(ctx context.Context, version int64) error 
 
 func (ms *MigrationService) Status(ctx context.Context) error {
 	// Status doesn't modify anything, so we don't need a lock
-	if err := goose.Status(ms.db, "./migrations"); err != nil {
+	if err := goose.Status(ms.db, MIGRATIONS_DIR); err != nil {
 		return fmt.Errorf("failed to get migration status: %v", err)
 	}
 	return nil
@@ -136,7 +162,7 @@ func (ms *MigrationService) Status(ctx context.Context) error {
 
 func (ms *MigrationService) Reset(ctx context.Context) error {
 	return ms.executeWithLock(ctx, func() error {
-		if err := goose.Reset(ms.db, "./migrations"); err != nil {
+		if err := goose.Reset(ms.db, MIGRATIONS_DIR); err != nil {
 			return fmt.Errorf("failed to reset migrations: %v", err)
 		}
 		return nil
