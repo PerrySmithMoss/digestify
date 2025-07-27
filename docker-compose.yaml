@@ -16,9 +16,19 @@ services:
 
   redis:
     image: redis:7.4.5-alpine
-    container_name: digestify_redis
     ports:
       - "6379:6379"
+    networks:
+      - digestify_network
+
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    environment:
+      RABBITMQ_DEFAULT_USER: root
+      RABBITMQ_DEFAULT_PASS: root
+    ports:
+      - 5672:5672
+      - 15672:15672
     networks:
       - digestify_network
 
