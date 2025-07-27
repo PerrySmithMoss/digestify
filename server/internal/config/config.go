@@ -1,6 +1,10 @@
 package config
 
-import "github.com/PerrySmithMoss/digestify/internal/env"
+import (
+	"fmt"
+
+	"github.com/PerrySmithMoss/digestify/internal/env"
+)
 
 const (
 	DefaultAppEnv      = "development"
@@ -38,6 +42,13 @@ type DBConfig struct {
 	DBMaxIdleConnections int
 	DBMaxIdleTime        string
 	DBSslMode            string
+}
+
+func (db DBConfig) DSN() string {
+	return fmt.Sprintf(
+		"postgres://%s:%s@%s/%s?sslmode=%s",
+		db.DBUser, db.DBPassword, db.DBHost, db.DBName, db.DBSslMode,
+	)
 }
 
 type TokenClaimsConfig struct {

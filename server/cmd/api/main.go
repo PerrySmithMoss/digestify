@@ -1,41 +1,35 @@
 package main
 
 import (
-	"fmt"
 	"log"
 
-	"github.com/joho/godotenv"
-	"github.com/rs/cors"
-
+	"github.com/PerrySmithMoss/digestify/internal/api"
 	"github.com/PerrySmithMoss/digestify/internal/config"
 	"github.com/PerrySmithMoss/digestify/internal/db"
 	"github.com/PerrySmithMoss/digestify/internal/store"
+	"github.com/joho/godotenv"
+	"github.com/rs/cors"
 )
 
 func main() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatalf("Error loading .env file")
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found — continuing without it")
 	}
 
 	cfg := config.Load()
 
-	// init db
-	postgresqlDbAddr := fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=%s",
-		cfg.DB.DBUser, cfg.DB.DBPassword, cfg.DB.DBHost, cfg.DB.DBName, cfg.DB.DBSslMode)
-
-	db, err := db.New(
-		postgresqlDbAddr,
+	database, err := db.New(
+		cfg.DB.DSN(),
 		cfg.DB.DBMaxOpenConnections,
 		cfg.DB.DBMaxIdleConnections,
 		cfg.DB.DBMaxIdleTime,
 	)
 	if err != nil {
-		log.Panic(err)
+		log.Fatalf("failed to initialize DB: %v", err)
 	}
+	defer database.Close()
 
-	defer db.Close()
-	log.Printf("DB connection established 👍")
+	storage := store.NewStorage(database)
 
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins:   cfg.Cors.AllowedOrigins,
@@ -44,14 +38,10 @@ func main() {
 		AllowCredentials: cfg.Cors.AllowCredentials,
 	})
 
-	store := store.NewStorage(db)
+	app := api.NewApplication(cfg, storage, corsHandler)
 
-	app := &application{
-		cfg:   cfg,
-		store: store,
-		cors:  corsHandler,
-	}
-	hdl := app.mount()
+	handler := app.MountRoutes()
 
-	log.Fatal(app.run(hdl))
+	log.Printf("Starting server on %s:%v", cfg.App.AppHost, cfg.App.AppPort)
+	log.Fatal(app.Run(handler))
 }
