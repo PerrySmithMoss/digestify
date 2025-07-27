@@ -8,7 +8,6 @@
 *.test
 *.out
 cmd/migrate/migrator
-.air.toml
 
 # Go build artifacts
 /bin/
@@ -22,6 +21,7 @@ vendor/
 
 # Environment & config files
 .env
+!.env.example
 *.local
 config.yaml
 
