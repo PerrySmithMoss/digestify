@@ -42,6 +42,5 @@ func main() {
 
 	handler := app.MountRoutes()
 
-	log.Printf("Starting server on %s:%v", cfg.App.AppHost, cfg.App.AppPort)
 	log.Fatal(app.Run(handler))
 }

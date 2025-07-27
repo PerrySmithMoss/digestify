@@ -18,7 +18,16 @@ func (app *Application) Run(hdl http.Handler) error {
 		IdleTimeout:  time.Minute,
 	}
 
-	log.Printf("Server listening on %s:%s\n", app.Cfg.App.AppHost, app.Cfg.App.AppPort)
+	protocol := "http"
+	if app.Cfg.App.AppEnv == "production" {
+		protocol = "https"
+	}
+
+	if protocol == "https" {
+		log.Printf("Starting server on %s://%s", protocol, app.Cfg.App.AppHost)
+	} else {
+		log.Printf("Starting server on %s://%s:%v", protocol, app.Cfg.App.AppHost, app.Cfg.App.AppPort)
+	}
 
 	return srv.ListenAndServe()
 }
