@@ -60,14 +60,14 @@ CREATE TABLE content_items (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Tracks requests to summarize or transcribe external sources (e.g., URLs, APIs).
+-- Tracks requests to Summarise or transcribe external sources (e.g., URLs, APIs).
 -- Enables deduplication, caching, usage tracking, and analytics.
 -- Each request may result in linking to an existing content_item or creating a new one.
 CREATE TABLE content_requests (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     
-    request_type VARCHAR(50) NOT NULL CHECK (request_type IN ('summarize', 'transcribe')),
+    request_type VARCHAR(50) NOT NULL CHECK (request_type IN ('Summarise', 'transcribe')),
     input_url TEXT,                         -- Original URL or reference provided by the user
     input_hash VARCHAR(64),                -- SHA-256 hash of input URL/content for deduplication
     matched_content_item_id UUID REFERENCES content_items(id) ON DELETE SET NULL,
@@ -207,7 +207,7 @@ CREATE TABLE usage_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     content_request_id UUID REFERENCES content_requests(id) ON DELETE SET NULL,
-    action VARCHAR(50) NOT NULL, -- 'upload', 'summarize', 'transcribe', etc.
+    action VARCHAR(50) NOT NULL, -- 'upload', 'Summarise', 'transcribe', etc.
     duration_seconds INTEGER, -- Content duration
     processing_time_ms INTEGER, -- Time taken to process
     cost_credits DECIMAL(10,4), -- Internal cost calculation

@@ -61,7 +61,7 @@ export const UploadMediaForm: React.FC = () => {
           Summary Generated!
         </h3>
         <p className="text-slate-600 mb-6">
-          Your content has been successfully summarized
+          Your content has been successfully Summarised
         </p>
         <Button
           onClick={resetForm}
