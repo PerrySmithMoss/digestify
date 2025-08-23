@@ -155,27 +155,39 @@ INSERT INTO summary_statuses (name) VALUES ('generating'), ('completed'), ('fail
 
 CREATE TABLE summaries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
     content_item_id UUID NOT NULL REFERENCES content_items(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
     summary_type TEXT NOT NULL REFERENCES summary_types(name),
     custom_prompt TEXT,
     target_length TEXT DEFAULT 'medium',
-    summary_text TEXT NOT NULL,
+
+    -- Processing results: initially null
+    summary_text TEXT,
     key_points JSONB,
     timestamps JSONB,
-    status TEXT DEFAULT 'generating' REFERENCES summary_statuses(name),
+
+    status TEXT NOT NULL DEFAULT 'generating' REFERENCES summary_statuses(name),
+
     word_count INTEGER,
     generation_time_ms INTEGER,
     model_version TEXT,
+
+    -- User feedback
     user_rating INTEGER CHECK (user_rating BETWEEN 1 AND 5),
     user_feedback TEXT,
+
+    -- Sharing / metadata
     is_favourite BOOLEAN DEFAULT false,
     is_shared BOOLEAN DEFAULT false,
     share_token UUID UNIQUE,
     required_tier TEXT DEFAULT 'free' REFERENCES subscription_tiers(name),
+
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+
 
 CREATE TABLE user_summary_interactions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
