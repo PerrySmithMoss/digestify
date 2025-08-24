@@ -9,5 +9,5 @@ import (
 func RegisterRoutes(mux *http.ServeMux, svc *service.SummaryService) {
 	handler := NewHandler(svc)
 
-	mux.Handle("/api/v1/summaries/", http.StripPrefix("/api/v1/summaries", handler))
+	mux.Handle("/api/v1/summaries/", http.StripPrefix("/api/v1/summaries/", handler))
 }
