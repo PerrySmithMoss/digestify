@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"log"
 
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/model"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
+	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
 	"github.com/google/uuid"
 )
 
@@ -15,11 +18,18 @@ var (
 )
 
 type SummaryService struct {
-	Repo store.SummariesRepository
+	Repo        store.SummariesRepository
+	Publisher   mqhelpers.Publisher
+	Transcriber transcribers.Transcriber
+	Summariser  summarisers.Summariser
 }
 
-func NewSummaryService(repo store.SummariesRepository) *SummaryService {
-	return &SummaryService{Repo: repo}
+func NewSummaryService(repo store.SummariesRepository, pub mqhelpers.Publisher, transcriber transcribers.Transcriber,
+	summarizer summarisers.Summariser) *SummaryService {
+	if pub == nil {
+		pub = &mqhelpers.NoopPublisher{}
+	}
+	return &SummaryService{Repo: repo, Publisher: pub}
 }
 
 func (s *SummaryService) GetSummaryByID(ctx context.Context, id uuid.UUID) (*model.Summary, error) {
@@ -34,10 +44,37 @@ func (s *SummaryService) GetSummaryByID(ctx context.Context, id uuid.UUID) (*mod
 	return summary, nil
 }
 
-func (s *SummaryService) ProcessTask(data []byte) error {
-	// TODO: Unmarshal the task and perform the summarisation logic
-	log.Println("ProcessTask called with data:", string(data))
+type SummaryJob struct {
+	SummaryID uuid.UUID `json:"summary_id"`
+	MediaURL  string    `json:"media_url"`
+}
 
-	// Example: Save to DB or kick off a summarisation pipeline
-	return nil
+func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.UUID, mediaURL string) error {
+	job := SummaryJob{
+		SummaryID: summaryID,
+		MediaURL:  mediaURL,
+	}
+
+	body, err := json.Marshal(job)
+	if err != nil {
+		return err
+	}
+
+	return s.Publisher.Publish(ctx, body)
+}
+
+func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
+	ctx := context.Background()
+
+	transcript, err := s.Transcriber.Transcribe(ctx, job.MediaURL)
+	if err != nil {
+		return err
+	}
+
+	summaryText, keyPoints, timestamps, err := s.Summariser.Generate(ctx, transcript)
+	if err != nil {
+		return err
+	}
+
+	return s.Repo.CompleteSummary(context.Background(), job.SummaryID, summaryText, keyPoints, timestamps)
 }
