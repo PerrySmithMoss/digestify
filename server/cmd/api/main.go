@@ -6,7 +6,13 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/api"
 	"github.com/PerrySmithMoss/digestify/internal/config"
 	"github.com/PerrySmithMoss/digestify/internal/db"
+	health_service "github.com/PerrySmithMoss/digestify/internal/health/service"
+	"github.com/PerrySmithMoss/digestify/internal/mq"
 	"github.com/PerrySmithMoss/digestify/internal/store"
+	summary_service "github.com/PerrySmithMoss/digestify/internal/summary/service"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
+	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
 	"github.com/joho/godotenv"
 	"github.com/rs/cors"
 )
@@ -18,6 +24,7 @@ func main() {
 
 	cfg := config.Load()
 
+	// --- Database ---
 	database, err := db.New(
 		cfg.DB.DSN(),
 		cfg.DB.DBMaxOpenConnections,
@@ -31,6 +38,30 @@ func main() {
 
 	storage := store.NewStorage(database)
 
+	// --- RabbitMQ Publisher ---
+	conn, err := mq.GetConnection(cfg.MQ.DSN)
+	if err != nil {
+		log.Fatal("Failed to connect to RabbitMQ:", err)
+	}
+	defer conn.Close()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		log.Fatal("Failed to open channel:", err)
+	}
+	defer ch.Close()
+
+	publisher := mqhelpers.NewRabbitPublisher(ch, "summarise-tasks")
+
+	// Transcriber + Summariser strategy
+	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey)
+	summariser := summarisers.NewChatGPTSummariser(cfg.ChatGPT.APIKey)
+
+	// --- Services ---
+	summarySvc := summary_service.NewSummaryService(storage.SummariesRepository, publisher, transcriber, summariser)
+	healthSvc := health_service.NewHealthService(storage)
+
+	// --- CORS + HTTP App ---
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins:   cfg.Cors.AllowedOrigins,
 		AllowedMethods:   cfg.Cors.AllowedMethods,
@@ -38,8 +69,7 @@ func main() {
 		AllowCredentials: cfg.Cors.AllowCredentials,
 	})
 
-	app := api.NewApplication(cfg, storage, corsHandler)
-
+	app := api.NewApplication(cfg, storage, corsHandler, summarySvc, healthSvc)
 	handler := app.MountRoutes()
 
 	log.Fatal(app.Run(handler))
