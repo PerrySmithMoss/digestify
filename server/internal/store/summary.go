@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/summary"
@@ -82,4 +84,67 @@ func (s *SummaryStore) GetSummaryByID(ctx context.Context, summaryId uuid.UUID) 
 	}
 
 	return &sSummary, nil
+}
+
+func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL string, userID *uuid.UUID, contentType string) (uuid.UUID, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// compute a hash for deduplication (e.g., SHA256 of URL)
+	hash := sha256.Sum256([]byte(mediaURL))
+	hashStr := fmt.Sprintf("%x", hash[:])
+
+	var contentID uuid.UUID
+
+	// try to find existing content_item by hash
+	querySelect := `
+        SELECT id FROM content_items
+        WHERE content_hash = $1
+        LIMIT 1
+    `
+	err := s.db.QueryRowContext(ctx, querySelect, hashStr).Scan(&contentID)
+	if err == nil {
+		return contentID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil, err
+	}
+
+	// not found -> insert new content_item
+	queryInsert := `
+        INSERT INTO content_items (
+            user_id, source, content_type, original_url, content_hash, status, created_at, updated_at
+        ) VALUES ($1, 'url', $2, $3, $4, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        RETURNING id
+    `
+	err = s.db.QueryRowContext(ctx, queryInsert, userID, contentType, mediaURL, hashStr).Scan(&contentID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	return contentID, nil
+}
+
+func (s *SummaryStore) CreateSummary(ctx context.Context, contentItemID uuid.UUID, userID *uuid.UUID, summaryType string) (uuid.UUID, error) {
+	query := `INSERT INTO summaries (content_item_id, user_id, summary_type, status)
+              VALUES ($1, $2, $3, 'generating') RETURNING id`
+
+	var summaryID uuid.UUID
+
+	err := s.db.QueryRowContext(ctx, query, contentItemID, userID, summaryType).Scan(&summaryID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	return summaryID, nil
+}
+
+func (s *SummaryStore) CompleteSummary(ctx context.Context, summaryID uuid.UUID, summaryText string, keyPoints, timestamps map[string]interface{}) error {
+	query := `UPDATE summaries
+              SET summary_text=$1, key_points=$2, timestamps=$3, status='completed', updated_at=CURRENT_TIMESTAMP
+              WHERE id=$4`
+
+	_, err := s.db.ExecContext(ctx, query, summaryText, keyPoints, timestamps, summaryID)
+
+	return err
 }
