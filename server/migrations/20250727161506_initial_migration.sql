@@ -168,6 +168,7 @@ CREATE TABLE summaries (
     key_points JSONB,
     timestamps JSONB,
 
+    error_message TEXT,
     status TEXT NOT NULL DEFAULT 'generating' REFERENCES summary_statuses(name),
 
     word_count INTEGER,
