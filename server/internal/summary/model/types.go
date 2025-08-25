@@ -41,10 +41,12 @@ type Summary struct {
 	KeyPoints   json.RawMessage `json:"key_points,omitempty"` // JSONB in DB
 	Timestamps  json.RawMessage `json:"timestamps,omitempty"` // JSONB in DB
 
-	Status           SummaryStatus `json:"status"`
-	WordCount        *int          `json:"word_count,omitempty"`
-	GenerationTimeMs *int          `json:"generation_time_ms,omitempty"`
-	ModelVersion     *string       `json:"model_version,omitempty"`
+	Status       SummaryStatus `json:"status"`
+	ErrorMessage *string       `json:"error_message,omitempty"`
+
+	WordCount        *int    `json:"word_count,omitempty"`
+	GenerationTimeMs *int    `json:"generation_time_ms,omitempty"`
+	ModelVersion     *string `json:"model_version,omitempty"`
 
 	UserRating   *int       `json:"user_rating,omitempty"`
 	UserFeedback *string    `json:"user_feedback,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -139,12 +140,53 @@ func (s *SummaryStore) CreateSummary(ctx context.Context, contentItemID uuid.UUI
 	return summaryID, nil
 }
 
-func (s *SummaryStore) CompleteSummary(ctx context.Context, summaryID uuid.UUID, summaryText string, keyPoints, timestamps map[string]interface{}) error {
-	query := `UPDATE summaries
-              SET summary_text=$1, key_points=$2, timestamps=$3, status='completed', updated_at=CURRENT_TIMESTAMP
-              WHERE id=$4`
+func (s *SummaryStore) CompleteSummary(
+	ctx context.Context,
+	summaryID uuid.UUID,
+	summaryText string,
+	keyPoints map[string]interface{},
+	timestamps map[string]interface{},
+) error {
+	query := `
+		UPDATE summaries
+		SET summary_text = $1,
+		    key_points = $2::jsonb,
+		    timestamps = $3::jsonb,
+		    status = 'completed',
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $4
+	`
 
-	_, err := s.db.ExecContext(ctx, query, summaryText, keyPoints, timestamps, summaryID)
+	keyPointsJSON, err := json.Marshal(keyPoints)
+	if err != nil {
+		return fmt.Errorf("failed to marshal key_points: %w", err)
+	}
 
+	timestampsJSON, err := json.Marshal(timestamps)
+	if err != nil {
+		return fmt.Errorf("failed to marshal timestamps: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	_, err = s.db.ExecContext(ctx, query, summaryText, keyPointsJSON, timestampsJSON, summaryID)
+	if err != nil {
+		return fmt.Errorf("failed to update summary: %w", err)
+	}
+
+	return nil
+}
+
+func (s *SummaryStore) FailSummary(ctx context.Context, summaryID uuid.UUID, errorMsg string) error {
+	query := `
+		UPDATE summaries
+		SET status = 'failed',
+		    error_message = $2,
+		    updated_at = NOW()
+		WHERE id = $1
+	`
+
+	_, err := s.db.ExecContext(ctx, query, summaryID, errorMsg)
 	return err
 }

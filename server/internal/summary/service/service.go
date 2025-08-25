@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/model"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -18,18 +20,30 @@ var (
 )
 
 type SummaryService struct {
-	Repo        store.SummariesRepository
-	Publisher   mqhelpers.Publisher
-	Transcriber transcribers.Transcriber
-	Summariser  summarisers.Summariser
+	Repo           store.SummariesRepository
+	Publisher      mqhelpers.Publisher
+	Transcriber    transcribers.Transcriber
+	Summariser     summarisers.Summariser
+	MediaInspector media.MediaInspector
 }
 
-func NewSummaryService(repo store.SummariesRepository, pub mqhelpers.Publisher, transcriber transcribers.Transcriber,
-	summarizer summarisers.Summariser) *SummaryService {
+func NewSummaryService(
+	repo store.SummariesRepository,
+	pub mqhelpers.Publisher,
+	transcriber transcribers.Transcriber,
+	summarizer summarisers.Summariser,
+	inspector media.MediaInspector,
+) *SummaryService {
 	if pub == nil {
 		pub = &mqhelpers.NoopPublisher{}
 	}
-	return &SummaryService{Repo: repo, Publisher: pub}
+	return &SummaryService{
+		Repo:           repo,
+		Publisher:      pub,
+		Transcriber:    transcriber,
+		Summariser:     summarizer,
+		MediaInspector: inspector,
+	}
 }
 
 func (s *SummaryService) GetSummaryByID(ctx context.Context, id uuid.UUID) (*model.Summary, error) {
@@ -47,6 +61,7 @@ func (s *SummaryService) GetSummaryByID(ctx context.Context, id uuid.UUID) (*mod
 type SummaryJob struct {
 	SummaryID uuid.UUID `json:"summary_id"`
 	MediaURL  string    `json:"media_url"`
+	UserID    *string   `json:"user_id"`
 }
 
 func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.UUID, mediaURL string) error {
@@ -66,15 +81,30 @@ func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.U
 func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
 	ctx := context.Background()
 
+	// double-check media duration
+	duration, err := s.MediaInspector.GetDuration(ctx, job.MediaURL)
+	if err != nil {
+		return s.Repo.FailSummary(ctx, job.SummaryID, "failed to inspect media duration")
+	}
+
+	maxFreeDuration := 10 * time.Minute
+	if job.UserID == nil && duration > maxFreeDuration {
+		return s.Repo.FailSummary(ctx, job.SummaryID, "Only paid users can summarise videos longer than 10 minutes")
+	}
+
 	transcript, err := s.Transcriber.Transcribe(ctx, job.MediaURL)
 	if err != nil {
 		return err
 	}
 
-	summaryText, keyPoints, timestamps, err := s.Summariser.Generate(ctx, transcript)
+	summary, err := s.Summariser.Generate(ctx, transcript)
 	if err != nil {
 		return err
 	}
 
-	return s.Repo.CompleteSummary(context.Background(), job.SummaryID, summaryText, keyPoints, timestamps)
+	summaryText := summary.SummaryText
+	keyPoints := summary.KeyPoints
+	timestamps := summary.Timestamps
+
+	return s.Repo.CompleteSummary(ctx, job.SummaryID, summaryText, keyPoints, timestamps)
 }
