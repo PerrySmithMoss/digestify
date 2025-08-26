@@ -81,7 +81,6 @@ func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.U
 func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
 	ctx := context.Background()
 
-	// double-check media duration
 	duration, err := s.MediaInspector.GetDuration(ctx, job.MediaURL)
 	if err != nil {
 		return s.Repo.FailSummary(ctx, job.SummaryID, "failed to inspect media duration")
@@ -103,8 +102,12 @@ func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
 	}
 
 	summaryText := summary.SummaryText
-	keyPoints := summary.KeyPoints
-	timestamps := summary.Timestamps
+	keyPointsMap := map[string]interface{}{
+		"points": summary.KeyPoints,
+	}
+	timestampsMap := map[string]interface{}{
+		"timestamps": summary.Timestamps,
+	}
 
-	return s.Repo.CompleteSummary(ctx, job.SummaryID, summaryText, keyPoints, timestamps)
+	return s.Repo.CompleteSummary(ctx, job.SummaryID, summaryText, keyPointsMap, timestampsMap)
 }

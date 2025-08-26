@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/PerrySmithMoss/digestify/internal/api"
@@ -10,6 +11,7 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/mq"
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	summary_service "github.com/PerrySmithMoss/digestify/internal/summary/service"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -23,6 +25,7 @@ func main() {
 	}
 
 	cfg := config.Load()
+	ctx := context.Background()
 
 	// --- Database ---
 	database, err := db.New(
@@ -53,12 +56,16 @@ func main() {
 
 	publisher := mqhelpers.NewRabbitPublisher(ch, "summarise-tasks")
 
-	// Transcriber + Summariser strategy
-	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey)
-	summariser := summarisers.NewChatGPTSummariser(cfg.ChatGPT.APIKey)
+	inspector := media.NewYouTubeInspector()
+	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey, "base")
+
+	summariser, err := summarisers.NewGeminiSummariser(ctx, cfg.Gemini.APIKey)
+	if err != nil {
+		log.Fatal("Failed to initialise Gemini Summariser:", err)
+	}
 
 	// --- Services ---
-	summarySvc := summary_service.NewSummaryService(storage.SummariesRepository, publisher, transcriber, summariser)
+	summarySvc := summary_service.NewSummaryService(storage.SummariesRepository, publisher, transcriber, summariser, inspector)
 	healthSvc := health_service.NewHealthService(storage)
 
 	// --- CORS + HTTP App ---

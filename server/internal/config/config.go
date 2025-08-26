@@ -77,17 +77,27 @@ type OAuthConfig struct {
 	XClientSecret      string
 }
 
+type Deepgram struct {
+	APIKey string
+}
+
+type Gemini struct {
+	APIKey string
+}
+
 type Auth struct {
 	Token TokenConfig
 	OAuth OAuthConfig
 }
 
 type Config struct {
-	App  AppConfig
-	DB   DBConfig
-	MQ   MQConfig
-	Auth Auth
-	Cors CorsConfig
+	App      AppConfig
+	DB       DBConfig
+	MQ       MQConfig
+	Auth     Auth
+	Cors     CorsConfig
+	Deepgram Deepgram
+	Gemini   Gemini
 }
 
 func Load() *Config {
@@ -120,9 +130,15 @@ func Load() *Config {
 			AllowedHeaders:   env.GetEnvAsSlice("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type"}),
 			AllowCredentials: env.GetEnvAsBool("CORS_ALLOW_CREDENTIALS", true),
 		},
+		Deepgram: Deepgram{
+			APIKey: env.GetEnvOrError("DEEPGRAM_API_KEY"),
+		},
+		Gemini: Gemini{
+			APIKey: env.GetEnvOrError("GEMINI_API_KEY"),
+		},
+		// OpenAIAPIKey:    env.GetEnv("OPENAI_API_KEY", ""),
 		// TODO:
 		//      Redis:        ,
-		// OpenAIAPIKey:    env.GetEnv("OPENAI_API_KEY", ""),
 		// StoragePath:     env.GetEnv("STORAGE_PATH", "./uploads"),
 		// MaxFileSize:     1024 * 1024 * 100, // 100MB
 		// WorkerPoolSize:  env.GetEnvAsInt("WORKER_POOL_SIZE", 5),

@@ -4,13 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
 	"github.com/google/uuid"
 )
 
 type Handler struct {
 	SummaryService *service.SummaryService
+	MediaInspector media.MediaInspector
 }
 
 func NewHandler(svc *service.SummaryService) *Handler {
@@ -75,12 +78,27 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 		req.SummaryType = "brief" // default summary type
 	}
 
+	ctx := r.Context()
+
 	// TODO: add auth
-	// userID := getUserIDFromContext(r.Context())
+	// userID := getUserIDFromContext(ctx)
 	var userID *uuid.UUID = nil // guest users for now
 
+	// validate duration for free users
+	duration, err := h.MediaInspector.GetDuration(ctx, req.MediaURL)
+	if err != nil {
+		http.Error(w, "failed to inspect media", http.StatusInternalServerError)
+		return
+	}
+
+	maxFreeDuration := 20 * time.Minute // free tier limit
+	if userID == nil && duration > maxFreeDuration {
+		http.Error(w, "Only paid users can summarise videos longer than 10 minutes", http.StatusForbidden)
+		return
+	}
+
 	contentItemID, err := h.SummaryService.Repo.GetOrCreateContentItem(
-		r.Context(),
+		ctx,
 		req.MediaURL,
 		userID,
 		req.ContentType, // "video" | "audio" etc.
@@ -92,7 +110,7 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 
 	// create pending summary
 	summaryID, err := h.SummaryService.Repo.CreateSummary(
-		r.Context(),
+		ctx,
 		contentItemID,
 		userID,
 		req.SummaryType,
@@ -102,13 +120,15 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.SummaryService.EnqueueSummaryJob(r.Context(), summaryID, req.MediaURL)
+	err = h.SummaryService.EnqueueSummaryJob(ctx, summaryID, req.MediaURL)
 	if err != nil {
 		http.Error(w, "failed to enqueue summary job", http.StatusInternalServerError)
 		return
 	}
 
 	resp := map[string]string{"id": summaryID.String()}
+
+	w.WriteHeader(http.StatusAccepted)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 }

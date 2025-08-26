@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/db"
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -16,11 +18,13 @@ import (
 )
 
 func main() {
+
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env file found — continuing without it")
 	}
 
 	cfg := config.Load()
+	ctx := context.Background()
 
 	// --- Database ---
 	database, err := db.New(
@@ -50,13 +54,17 @@ func main() {
 
 	consumer := mqhelpers.NewRabbitConsumer(ch)
 
-	// Transcriber + Summarizer strategy
-	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey)
-	summariser := summarisers.NewChatGPTSummariser(cfg.ChatGPT.APIKey)
+	inspector := media.NewYouTubeInspector()
+
+	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey, "base")
+
+	summariser, err := summarisers.NewGeminiSummariser(ctx, cfg.Gemini.APIKey)
+	if err != nil {
+		log.Fatal("Failed to initialise Gemini Summariser:", err)
+	}
 
 	// --- Services ---
-	// Worker does not enqueue jobs, so Publisher = nil
-	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser)
+	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector)
 
 	// --- Consume ---
 	err = consumer.Start("summarise-tasks", func(body []byte) error {
