@@ -2,26 +2,38 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/google/uuid"
 )
 
 type Handler struct {
 	SummaryService *service.SummaryService
 	MediaInspector media.MediaInspector
+	SSEHub         *sse.SSEHub
 }
 
-func NewHandler(svc *service.SummaryService) *Handler {
-	return &Handler{SummaryService: svc}
+func NewHandler(
+	svc *service.SummaryService,
+	inspector media.MediaInspector,
+	hub *sse.SSEHub,
+) *Handler {
+	return &Handler{
+		SummaryService: svc,
+		MediaInspector: inspector,
+		SSEHub:         hub,
+	}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(r.URL.Path, "/") // e.g., "1234-uuid"
+	path := strings.Trim(r.URL.Path, "/")
 
 	switch r.Method {
 	case http.MethodGet:
@@ -131,4 +143,54 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// SSEHandler streams summary job progress for a given summaryID
+// TODO: move SSEHub to Redis Pub/Sub pattern if scaling to multi-instance
+func (h *Handler) SummaryProgressSSE(w http.ResponseWriter, r *http.Request) {
+	summaryIDStr := r.URL.Query().Get("summary_id")
+	if summaryIDStr == "" {
+		http.Error(w, "summary_id is required", http.StatusBadRequest)
+		return
+	}
+	summaryID, err := uuid.Parse(summaryIDStr)
+	if err != nil {
+		http.Error(w, "invalid summary_id", http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	ch := h.SSEHub.Subscribe(summaryID)
+	defer h.SSEHub.Unsubscribe(summaryID, ch)
+
+	ctx := r.Context()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return // client closed connection
+		case event, ok := <-ch:
+			if !ok {
+				return
+			}
+
+			data, err := json.Marshal(event)
+			if err != nil {
+				log.Println("SSE marshal error:", err)
+				return
+			}
+
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		}
+	}
 }

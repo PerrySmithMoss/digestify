@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/model"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -25,6 +27,7 @@ type SummaryService struct {
 	Transcriber    transcribers.Transcriber
 	Summariser     summarisers.Summariser
 	MediaInspector media.MediaInspector
+	SSEHub         *sse.SSEHub
 }
 
 func NewSummaryService(
@@ -33,6 +36,7 @@ func NewSummaryService(
 	transcriber transcribers.Transcriber,
 	summarizer summarisers.Summariser,
 	inspector media.MediaInspector,
+	hub *sse.SSEHub,
 ) *SummaryService {
 	if pub == nil {
 		pub = &mqhelpers.NoopPublisher{}
@@ -43,6 +47,7 @@ func NewSummaryService(
 		Transcriber:    transcriber,
 		Summariser:     summarizer,
 		MediaInspector: inspector,
+		SSEHub:         hub,
 	}
 }
 
@@ -78,11 +83,10 @@ func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.U
 	return s.Publisher.Publish(ctx, body)
 }
 
-func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
-	ctx := context.Background()
-
+func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) error {
 	duration, err := s.MediaInspector.GetDuration(ctx, job.MediaURL)
 	if err != nil {
+		log.Printf("Failed to inspect media: %v", err)
 		return s.Repo.FailSummary(ctx, job.SummaryID, "failed to inspect media duration")
 	}
 
@@ -90,24 +94,36 @@ func (s *SummaryService) HandleSummaryJob(job SummaryJob) error {
 	if job.UserID == nil && duration > maxFreeDuration {
 		return s.Repo.FailSummary(ctx, job.SummaryID, "Only paid users can summarise videos longer than 10 minutes")
 	}
+	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 10}) // 10% after inspection
 
 	transcript, err := s.Transcriber.Transcribe(ctx, job.MediaURL)
 	if err != nil {
 		return err
 	}
+	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 40}) // 40% after transcription
 
 	summary, err := s.Summariser.Generate(ctx, transcript)
 	if err != nil {
 		return err
 	}
+	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 80}) // 80% after summarisation
 
 	summaryText := summary.SummaryText
-	keyPointsMap := map[string]interface{}{
-		"points": summary.KeyPoints,
-	}
-	timestampsMap := map[string]interface{}{
-		"timestamps": summary.Timestamps,
+	keyPointsMap := map[string]interface{}{"points": summary.KeyPoints}
+	timestampsMap := map[string]interface{}{"timestamps": summary.Timestamps}
+
+	if err := s.Repo.CompleteSummary(ctx, job.SummaryID, summaryText, keyPointsMap, timestampsMap); err != nil {
+		return err
 	}
 
-	return s.Repo.CompleteSummary(ctx, job.SummaryID, summaryText, keyPointsMap, timestampsMap)
+	// 100% when finished
+	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{
+		Progress:   100,
+		Summary:    summary.SummaryText,
+		KeyPoints:  summary.KeyPoints,
+		Timestamps: summary.Timestamps,
+	})
+	s.SSEHub.CleanupOld(job.SummaryID, 5*time.Minute)
+
+	return nil
 }

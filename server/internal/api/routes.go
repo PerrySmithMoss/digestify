@@ -11,7 +11,7 @@ func (app *Application) MountRoutes() http.Handler {
 	mux := http.NewServeMux()
 
 	health_http.RegisterRoutes(mux, app.HealthSvc)
-	summary_http.RegisterRoutes(mux, app.SummarySvc)
+	summary_http.RegisterRoutes(mux, app.SummarySvc, app.Inspector, app.SSEHub)
 
 	return app.Cors.Handler(mux)
 }

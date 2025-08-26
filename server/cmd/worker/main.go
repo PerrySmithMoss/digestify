@@ -10,6 +10,7 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
+	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -63,8 +64,10 @@ func main() {
 		log.Fatal("Failed to initialise Gemini Summariser:", err)
 	}
 
+	hub := sse.NewSSEHub()
+
 	// --- Services ---
-	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector)
+	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector, hub)
 
 	// --- Consume ---
 	err = consumer.Start("summarise-tasks", func(body []byte) error {
@@ -73,7 +76,7 @@ func main() {
 			log.Println("Invalid job payload:", err)
 			return err
 		}
-		return summarySvc.HandleSummaryJob(job)
+		return summarySvc.HandleSummaryJob(ctx, job)
 	})
 	if err != nil {
 		log.Fatal("Failed to start consumer:", err)
