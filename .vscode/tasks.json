@@ -14,9 +14,16 @@
       "problemMatcher": []
     },
     {
-      "label": "Dev (API + Worker)",
-      "dependsOn": ["API", "Worker"],
-      "dependsOrder": "parallel"
+      "label": "Web",
+      "type": "shell",
+      "command": "make web",
+      "problemMatcher": []
+    },
+    {
+      "label": "Dev (API + Worker + Web)",
+      "dependsOn": ["API", "Worker", "Web"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
     }
   ]
 }
