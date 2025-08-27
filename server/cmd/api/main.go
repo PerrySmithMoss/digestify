@@ -57,7 +57,7 @@ func main() {
 
 	publisher := mqhelpers.NewRabbitPublisher(ch, "summarise-tasks")
 
-	inspector := media.NewYouTubeInspector()
+	inspector := media.NewGenericInspector()
 	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey, "base")
 
 	summariser, err := summarisers.NewGeminiSummariser(ctx, cfg.Gemini.APIKey)

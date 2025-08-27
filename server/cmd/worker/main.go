@@ -55,8 +55,7 @@ func main() {
 
 	consumer := mqhelpers.NewRabbitConsumer(ch)
 
-	inspector := media.NewYouTubeInspector()
-
+	inspector := media.NewGenericInspector()
 	transcriber := transcribers.NewDeepgramTranscriber(cfg.Deepgram.APIKey, "base")
 
 	summariser, err := summarisers.NewGeminiSummariser(ctx, cfg.Gemini.APIKey)
