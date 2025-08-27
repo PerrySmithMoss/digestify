@@ -84,10 +84,11 @@ func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.U
 }
 
 func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) error {
+	// --- Inspect media ---
 	duration, err := s.MediaInspector.GetDuration(ctx, job.MediaURL)
 	if err != nil {
 		log.Printf("Failed to inspect media: %v", err)
-		return s.Repo.FailSummary(ctx, job.SummaryID, "failed to inspect media duration")
+		return s.Repo.FailSummary(ctx, job.SummaryID, "Failed to inspect media duration")
 	}
 
 	maxFreeDuration := 10 * time.Minute
@@ -96,18 +97,21 @@ func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) e
 	}
 	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 10}) // 10% after inspection
 
+	// --- Transcribe ---
 	transcript, err := s.Transcriber.Transcribe(ctx, job.MediaURL)
 	if err != nil {
 		return err
 	}
 	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 40}) // 40% after transcription
 
+	// --- Summarise ---
 	summary, err := s.Summariser.Generate(ctx, transcript)
 	if err != nil {
 		return err
 	}
 	s.SSEHub.Send(job.SummaryID, sse.SSEEvent{Progress: 80}) // 80% after summarisation
 
+	// --- Complete summary ---
 	summaryText := summary.SummaryText
 	keyPointsMap := map[string]interface{}{"points": summary.KeyPoints}
 	timestampsMap := map[string]interface{}{"timestamps": summary.Timestamps}
@@ -123,6 +127,9 @@ func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) e
 		KeyPoints:  summary.KeyPoints,
 		Timestamps: summary.Timestamps,
 	})
+
+	media.CleanupTempFile(job.MediaURL)
+
 	s.SSEHub.CleanupOld(job.SummaryID, 5*time.Minute)
 
 	return nil
