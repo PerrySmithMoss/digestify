@@ -11,5 +11,5 @@ import (
 func RegisterRoutes(mux *http.ServeMux, svc *service.SummaryService, inspector media.MediaInspector, hub *sse.SSEHub) {
 	handler := NewHandler(svc, inspector, hub)
 
-	mux.Handle("/api/v1/summaries/", http.StripPrefix("/api/v1/summaries/", handler))
+	mux.Handle("/api/v1/summaries", http.StripPrefix("/api/v1/summaries", handler))
 }
