@@ -87,7 +87,7 @@ func (s *SummaryStore) GetSummaryByID(ctx context.Context, summaryId uuid.UUID) 
 	return &sSummary, nil
 }
 
-func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL string, userID *uuid.UUID, contentType string) (uuid.UUID, error) {
+func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL string, userID *uuid.UUID, source string, contentType string) (uuid.UUID, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 

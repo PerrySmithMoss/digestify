@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/PerrySmithMoss/digestify/internal/cache/redis"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
-	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/PerrySmithMoss/digestify/pkg/httphelpers"
 	"github.com/google/uuid"
 )
@@ -19,35 +19,49 @@ const MaxUploadSize = 100 << 20
 type Handler struct {
 	SummaryService *service.SummaryService
 	MediaInspector media.MediaInspector
-	SSEHub         *sse.SSEHub
+	RedisClient    *redis.Client
 }
 
 func NewHandler(
 	svc *service.SummaryService,
 	inspector media.MediaInspector,
-	hub *sse.SSEHub,
+	redisClient *redis.Client,
 ) *Handler {
 	return &Handler{
 		SummaryService: svc,
 		MediaInspector: inspector,
-		SSEHub:         hub,
+		RedisClient:    redisClient,
 	}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(r.URL.Path, "/")
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/summaries")
+	path = strings.Trim(path, "/")
 
-	switch r.Method {
-	case http.MethodGet:
-		if path == "" {
-			http.Error(w, "missing summary ID", http.StatusBadRequest)
-			return
-		}
-		h.handleGetSummary(w, r, path)
-	case http.MethodPost:
+	parts := []string{}
+	if path != "" {
+		parts = strings.Split(path, "/")
+	}
+
+	switch {
+	// --- POST /api/v1/summaries ---
+	case r.Method == http.MethodPost && len(parts) == 0:
 		h.handleCreateSummary(w, r)
+		return
+
+	// --- GET /api/v1/summaries/{id} ---
+	case r.Method == http.MethodGet && len(parts) == 1:
+		h.handleGetSummary(w, r, parts[0])
+		return
+
+	// --- GET /api/v1/summaries/{id}/progress ---
+	case r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "progress":
+		h.SummaryProgressSSE(w, r, parts[0])
+		return
+
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, "not found", http.StatusNotFound)
+		return
 	}
 }
 
@@ -119,13 +133,18 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 		*/
 	}
 
-	contentType := "url"
+	source := "url"
 	if file != nil {
-		contentType = "file"
+		source = "upload"
 	}
 
-	contentItemID, err := h.SummaryService.Repo.GetOrCreateContentItem(ctx, mediaURL, userID, contentType)
+	// Default content type – we will probably want to change this to
+	// actually detect the type of content
+	contentType := "video"
+
+	contentItemID, err := h.SummaryService.Repo.GetOrCreateContentItem(ctx, mediaURL, userID, source, contentType)
 	if err != nil {
+		log.Printf("err: %s", err)
 		httphelpers.WriteJSONError(w, http.StatusInternalServerError, "failed to create content item")
 		return
 	}
@@ -144,14 +163,7 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 	httphelpers.WriteJSON(w, http.StatusAccepted, CreateSummaryResponse{ID: summaryID.String()})
 }
 
-// SSEHandler streams summary job progress for a given summaryID
-// TODO: move SSEHub to Redis Pub/Sub pattern if scaling to multi-instance
-func (h *Handler) SummaryProgressSSE(w http.ResponseWriter, r *http.Request) {
-	summaryIDStr := r.URL.Query().Get("summary_id")
-	if summaryIDStr == "" {
-		http.Error(w, "summary_id is required", http.StatusBadRequest)
-		return
-	}
+func (h *Handler) SummaryProgressSSE(w http.ResponseWriter, r *http.Request, summaryIDStr string) {
 	summaryID, err := uuid.Parse(summaryIDStr)
 	if err != nil {
 		http.Error(w, "invalid summary_id", http.StatusBadRequest)
@@ -168,27 +180,26 @@ func (h *Handler) SummaryProgressSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch := h.SSEHub.Subscribe(summaryID)
-	defer h.SSEHub.Unsubscribe(summaryID, ch)
-
 	ctx := r.Context()
+
+	// Send last saved progress first
+	val, err := h.RedisClient.RDB.Get(ctx, "summary:"+summaryID.String()).Result()
+	if err == nil {
+		fmt.Fprintf(w, "data: %s\n\n", val)
+		flusher.Flush()
+	}
+
+	// Subscribe to new progress events
+	pubsub := h.RedisClient.SubscribeSummaryProgress(ctx, summaryID)
+	defer pubsub.Close()
+	ch := pubsub.Channel()
 
 	for {
 		select {
 		case <-ctx.Done():
-			return // client closed connection
-		case event, ok := <-ch:
-			if !ok {
-				return
-			}
-
-			data, err := json.Marshal(event)
-			if err != nil {
-				log.Println("SSE marshal error:", err)
-				return
-			}
-
-			fmt.Fprintf(w, "data: %s\n\n", data)
+			return
+		case msg := <-ch:
+			fmt.Fprintf(w, "data: %s\n\n", msg.Payload)
 			flusher.Flush()
 		}
 	}
