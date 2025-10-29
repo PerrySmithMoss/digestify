@@ -7,16 +7,19 @@ import (
 )
 
 const (
-	DefaultAppEnv      = "development"
-	DefaultAppHost     = "localhost"
-	DefaultAppPort     = "5570"
-	DefaultAppClient   = "http://localhost:3000"
-	DefaultDBPort      = "5432"
-	DefaultDBUser      = "admin"
-	DefaultDBPassword  = "adminpassword"
-	DefaultDBName      = "digestify"
-	DefaultMqDsn       = "amqp://root:root@localhost:5672/"
-	DefaultTokenSecret = "example"
+	DefaultAppEnv        = "development"
+	DefaultAppHost       = "localhost"
+	DefaultAppPort       = "5570"
+	DefaultAppClient     = "http://localhost:3000"
+	DefaultDBPort        = "5432"
+	DefaultDBUser        = "admin"
+	DefaultDBPassword    = "adminpassword"
+	DefaultDBName        = "digestify"
+	DefaultRedisAddr     = "localhost:6379"
+	DefaultRedisPassword = "adminpassword"
+	DefaultRedisDB       = 0
+	DefaultMqDsn         = "amqp://root:root@localhost:5672/"
+	DefaultTokenSecret   = "example"
 )
 
 type AppConfig struct {
@@ -43,6 +46,12 @@ type DBConfig struct {
 	DBMaxIdleConnections int
 	DBMaxIdleTime        string
 	DBSslMode            string
+}
+
+type RedisConfig struct {
+	Addr     string
+	Password string
+	DB       int
 }
 
 func (db DBConfig) DSN() string {
@@ -93,6 +102,7 @@ type Auth struct {
 type Config struct {
 	App      AppConfig
 	DB       DBConfig
+	Redis    RedisConfig
 	MQ       MQConfig
 	Auth     Auth
 	Cors     CorsConfig
@@ -120,6 +130,11 @@ func Load() *Config {
 			DBMaxIdleConnections: env.GetEnvAsInt("DB_MAX_IDLE_CONNS", 30),
 			DBMaxIdleTime:        env.GetEnv("DB_MAX_IDLE_TIME", "15m"),
 			DBSslMode:            env.GetEnv("DB_SSL_ENABLED", "disable"),
+		},
+		Redis: RedisConfig{
+			Addr:     env.GetEnv("REDIS_ADDR", DefaultRedisAddr),
+			Password: env.GetEnv("REDIS_PASSWORD", DefaultRedisPassword),
+			DB:       env.GetEnvAsInt("REDIS_DB", DefaultRedisDB),
 		},
 		MQ: MQConfig{
 			DSN: env.GetEnv("MQ_DSN", DefaultMqDsn),

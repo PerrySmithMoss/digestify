@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"log"
 
+	"github.com/PerrySmithMoss/digestify/internal/cache/redis"
 	"github.com/PerrySmithMoss/digestify/internal/config"
 	"github.com/PerrySmithMoss/digestify/internal/db"
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
-	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -19,7 +19,6 @@ import (
 )
 
 func main() {
-
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env file found — continuing without it")
 	}
@@ -63,10 +62,11 @@ func main() {
 		log.Fatal("Failed to initialise Gemini Summariser:", err)
 	}
 
-	hub := sse.NewSSEHub()
+	// --- Cache ---
+	redisClient := redis.New(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 
 	// --- Services ---
-	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector, hub)
+	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector, redisClient)
 
 	// --- Consume ---
 	err = consumer.Start("summarise-tasks", func(body []byte) error {
@@ -75,6 +75,7 @@ func main() {
 			log.Println("Invalid job payload:", err)
 			return err
 		}
+		log.Printf("Worker handling job: %s", job.SummaryID)
 		return summarySvc.HandleSummaryJob(ctx, job)
 	})
 	if err != nil {

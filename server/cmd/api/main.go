@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/PerrySmithMoss/digestify/internal/api"
+	"github.com/PerrySmithMoss/digestify/internal/cache/redis"
 	"github.com/PerrySmithMoss/digestify/internal/config"
 	"github.com/PerrySmithMoss/digestify/internal/db"
 	health_service "github.com/PerrySmithMoss/digestify/internal/health/service"
@@ -12,7 +13,6 @@ import (
 	"github.com/PerrySmithMoss/digestify/internal/store"
 	summary_service "github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
-	"github.com/PerrySmithMoss/digestify/internal/summary/service/sse"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/summarisers"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/transcribers"
 	"github.com/PerrySmithMoss/digestify/pkg/mqhelpers"
@@ -65,10 +65,11 @@ func main() {
 		log.Fatal("Failed to initialise Gemini Summariser:", err)
 	}
 
-	hub := sse.NewSSEHub()
+	// --- Cache ---
+	redisClient := redis.New(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 
 	// --- Services ---
-	summarySvc := summary_service.NewSummaryService(storage.SummariesRepository, publisher, transcriber, summariser, inspector, hub)
+	summarySvc := summary_service.NewSummaryService(storage.SummariesRepository, publisher, transcriber, summariser, inspector, redisClient)
 	healthSvc := health_service.NewHealthService(storage)
 
 	// --- CORS + HTTP App ---
@@ -79,7 +80,8 @@ func main() {
 		AllowCredentials: cfg.Cors.AllowCredentials,
 	})
 
-	app := api.NewApplication(cfg, storage, corsHandler, summarySvc, healthSvc, inspector, hub)
+	app := api.NewApplication(cfg, storage, corsHandler, summarySvc, healthSvc, inspector, redisClient)
+
 	handler := app.MountRoutes()
 
 	log.Fatal(app.Run(handler))
