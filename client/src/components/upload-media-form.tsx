@@ -1,18 +1,22 @@
 "use client";
 
 import React, { useState, useRef } from "react";
-import { Clock, Sparkles } from "lucide-react";
+import { Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FileUpload } from "./file-upload";
+import { SummaryProgress } from "./summary-progress";
 
 type ProcessingState = "idle" | "processing" | "complete";
 
 export const UploadMediaForm: React.FC = () => {
-  const [url, setUrl] = useState<string>("");
+  const [url, setUrl] = useState<string>(
+    "https://www.youtube.com/watch?v=BPC7e8W8u18"
+  );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [processingState, setProcessingState] =
     useState<ProcessingState>("idle");
+  const [summaryId, setSummaryId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -22,7 +26,16 @@ export const UploadMediaForm: React.FC = () => {
     }
   };
 
-  const handleProcessContent = () => {
+  const resetForm = () => {
+    setUrl("");
+    setSelectedFile(null);
+    setProcessingState("idle");
+    setSummaryId(null);
+
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleSummaryGeneration = async () => {
     if (!url.trim() && !selectedFile) {
       alert("Please provide a URL or select a file first!");
       return;
@@ -30,18 +43,33 @@ export const UploadMediaForm: React.FC = () => {
 
     setProcessingState("processing");
 
-    setTimeout(() => {
-      setProcessingState("complete");
-    }, 3000);
+    try {
+      const formData = new FormData();
+
+      if (selectedFile) formData.append("file", selectedFile);
+      else formData.append("media_url", url);
+
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/api/v1/summaries`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+      const data = await res.json();
+
+      setSummaryId(data.id);
+    } catch (err) {
+      console.error("Failed to create summary:", err);
+      alert("Failed to create summary");
+    }
   };
 
-  const resetForm = () => {
-    setUrl("");
-    setSelectedFile(null);
-    setProcessingState("idle");
-  };
+  if (summaryId) {
+    return <SummaryProgress summaryId={summaryId} onReset={resetForm} />;
+  }
 
-  if (processingState === "processing") {
+  if (processingState === "processing" && summaryId) {
     return (
       <div className="text-center py-16">
         <Clock className="w-16 h-16 text-purple-500 mx-auto mb-4 animate-spin" />
@@ -53,26 +81,6 @@ export const UploadMediaForm: React.FC = () => {
     );
   }
 
-  if (processingState === "complete") {
-    return (
-      <div className="text-center py-16">
-        <Sparkles className="w-16 h-16 text-green-500 mx-auto mb-4" />
-        <h3 className="text-xl font-semibold text-slate-800 mb-2">
-          Summary Generated!
-        </h3>
-        <p className="text-slate-600 mb-6">
-          Your content has been successfully Summarised
-        </p>
-        <Button
-          onClick={resetForm}
-          className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700"
-        >
-          Process Another
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <>
       <FileUpload />
@@ -80,6 +88,7 @@ export const UploadMediaForm: React.FC = () => {
       <div className="mt-6">
         <Input
           type="text"
+          // e.g https://www.youtube.com/watch?v=BPC7e8W8u18
           placeholder="Or paste a YouTube, Vimeo, or audio link here..."
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -88,7 +97,7 @@ export const UploadMediaForm: React.FC = () => {
       </div>
 
       <Button
-        onClick={handleProcessContent}
+        onClick={handleSummaryGeneration}
         className="mt-6 bg-gradient-to-r w-full from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold tracking-wide uppercase hover:shadow-lg cursor-pointer"
       >
         Generate Summary
