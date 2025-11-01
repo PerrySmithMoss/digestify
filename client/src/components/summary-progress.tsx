@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Clock, Sparkles, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -30,6 +30,11 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const summaryRef = useRef(summary);
+
+  useEffect(() => {
+    summaryRef.current = summary;
+  }, [summary]);
 
   useEffect(() => {
     const evtSource = new EventSource(
@@ -38,9 +43,28 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
 
     evtSource.onmessage = (event) => {
       const data = JSON.parse(event.data);
-      if (data.progress) setProgress(data.progress);
-      if (data.status) setState(data.status);
-      if (data.summary) setSummary(data.summary);
+      console.log("SSE Event:", data);
+
+      if (data.progress !== undefined) {
+        setProgress(data.progress);
+
+        if (data.progress >= 100) {
+          setState("completed");
+        }
+      }
+
+      if (data.status) {
+        setState(data.status);
+      }
+
+      if (data.summary_text) {
+        setSummary({
+          summary_text: data.summary_text,
+          key_points: data.key_points || [],
+          timestamps: data.timestamps || [],
+        });
+      }
+
       if (data.error) {
         setState("error");
         setErrorMsg(data.error);
@@ -49,11 +73,13 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
 
     evtSource.onerror = () => {
       evtSource.close();
-      if (!summary) setErrorMsg("Connection lost. Please try again.");
+
+      if (!summaryRef.current)
+        setErrorMsg("Connection lost. Please try again.");
     };
 
     return () => evtSource.close();
-  }, [summaryId, summary]);
+  }, [summaryId]);
 
   if (state === "error") {
     return (
@@ -73,7 +99,7 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
 
   if (state === "completed" && summary) {
     return (
-      <div className="text-center py-16">
+      <div className="text-center mt-8">
         <Sparkles className="w-16 h-16 text-green-500 mx-auto mb-4" />
         <h3 className="text-xl font-semibold text-slate-800 mb-2">
           Summary Generated!
@@ -139,7 +165,7 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
       {progress === 100 && (
         <button
           onClick={onReset}
-          className="mt-4 px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+          className="mt-4 px-4 cursor-pointer py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
         >
           Summarise another
         </button>

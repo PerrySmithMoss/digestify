@@ -87,10 +87,10 @@ func (s *SummaryService) EnqueueSummaryJob(ctx context.Context, summaryID uuid.U
 // Publish progress to Redis
 func (s *SummaryService) PublishProgress(ctx context.Context, summaryID uuid.UUID, progress int, summaryText string, keyPoints, timestamps interface{}) {
 	event := map[string]interface{}{
-		"progress":   progress,
-		"summary":    summaryText,
-		"keyPoints":  keyPoints,
-		"timestamps": timestamps,
+		"progress":     progress,
+		"summary_text": summaryText,
+		"key_points":   keyPoints,
+		"timestamps":   timestamps,
 	}
 
 	// Persist the latest progress
