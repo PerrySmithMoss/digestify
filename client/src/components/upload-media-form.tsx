@@ -82,7 +82,7 @@ export const UploadMediaForm: React.FC = () => {
   }
 
   return (
-    <>
+    <div className="pt-10">
       <FileUpload />
 
       <div className="mt-6">
@@ -110,6 +110,6 @@ export const UploadMediaForm: React.FC = () => {
         accept="video/*,audio/*"
         className="hidden"
       />
-    </>
+    </div>
   );
 };

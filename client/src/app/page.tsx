@@ -10,7 +10,7 @@ import { UploadMediaForm } from "@/components/upload-media-form";
 
 export default function Home() {
   return (
-    <div className="h-screen bg-gradient-to-br from-purple-500 via-indigo-600 to-purple-700 flex items-center justify-center px-4 py-12 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-purple-500 via-indigo-600 to-purple-700 flex items-center justify-center px-4 py-12 relative overflow-hidden">
       {/* <div
       style={{
         background:
@@ -26,7 +26,7 @@ export default function Home() {
 
       <Card className="w-full max-w-4xl bg-white shadow-2xl border-0 relative z-10 mx-2 sm:mx-4">
         <CardContent className="p-12">
-          <div className="text-center mb-12">
+          <div className="text-center">
             <h1 className="text-5xl font-bold bg-gradient-to-r from-purple-600 to-indigo-600 bg-clip-text pb-4 text-transparent">
               Digestify
             </h1>
