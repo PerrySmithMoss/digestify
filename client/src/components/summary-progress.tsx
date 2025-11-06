@@ -1,98 +1,73 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Clock, Sparkles, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-type SummaryProgressState =
-  | "queued"
-  | "transcribing"
-  | "summarising"
-  | "completed"
-  | "error";
+import type { SummaryData, SummaryProgressState } from "@/types/summary";
 
 interface SummaryProgressProps {
   summaryId: string;
-  onReset: () => void;
-}
-
-interface SummaryData {
-  summary_text: string;
-  key_points: string[];
-  timestamps: { time: string; point: string }[];
+  initialData?: SummaryData | null;
+  onReset?: () => void;
 }
 
 export const SummaryProgress: React.FC<SummaryProgressProps> = ({
   summaryId,
+  initialData,
   onReset,
 }) => {
-  const [state, setState] = useState<SummaryProgressState>("queued");
-  const [summary, setSummary] = useState<SummaryData | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
-  const summaryRef = useRef(summary);
+  const [summary, setSummary] = useState<SummaryData | null>(
+    initialData || null
+  );
+  const [state, setState] = useState<SummaryProgressState>(
+    initialData?.status || "queued"
+  );
+  const [progress, setProgress] = useState<number>(initialData?.progress || 0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(
+    initialData?.error || null
+  );
 
   useEffect(() => {
-    summaryRef.current = summary;
-  }, [summary]);
+    if (!summaryId) return;
+    if (state === "completed" && summary?.summary_text) return;
 
-  useEffect(() => {
     const evtSource = new EventSource(
       `${process.env.NEXT_PUBLIC_API_URL}/api/v1/summaries/${summaryId}/progress`
     );
 
     evtSource.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      console.log("SSE Event:", data);
+      const data = JSON.parse(event.data) as SummaryData;
 
-      if (data.progress !== undefined) {
-        setProgress(data.progress);
-
-        if (data.progress >= 100) {
-          setState("completed");
-        }
-      }
-
-      if (data.status) {
-        setState(data.status);
-      }
-
-      if (data.summary_text) {
-        setSummary({
-          summary_text: data.summary_text,
-          key_points: data.key_points || [],
-          timestamps: data.timestamps || [],
-        });
-      }
-
-      if (data.error) {
-        setState("error");
-        setErrorMsg(data.error);
-      }
+      if (data.progress !== undefined) setProgress(data.progress);
+      if (data.status) setState(data.status);
+      if (data.error) setErrorMsg(data.error);
+      if (data.summary_text) setSummary(data);
     };
 
     evtSource.onerror = () => {
+      console.warn("SSE connection lost.");
       evtSource.close();
-
-      if (!summaryRef.current)
-        setErrorMsg("Connection lost. Please try again.");
     };
 
     return () => evtSource.close();
-  }, [summaryId]);
+  }, [summaryId, state, summary?.summary_text]);
 
   if (state === "error") {
     return (
       <div className="text-center py-16">
         <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
         <h3 className="text-xl font-semibold text-slate-800 mb-2">Error</h3>
-        <p className="text-slate-600 mb-6">{errorMsg}</p>
-        <Button
-          onClick={onReset}
-          className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold"
-        >
-          Try Again
-        </Button>
+        <p className="text-slate-600 mb-6">
+          {errorMsg || "Something went wrong."}
+        </p>
+        {onReset && (
+          <Button
+            onClick={onReset}
+            className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold"
+          >
+            Try Again
+          </Button>
+        )}
       </div>
     );
   }
@@ -112,29 +87,39 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
           <h4 className="font-semibold mb-2">Summary:</h4>
           <p className="text-slate-700 mb-4">{summary.summary_text}</p>
 
-          <h4 className="font-semibold mb-2">Key Points:</h4>
-          <ul className="list-disc list-inside text-slate-700 mb-4">
-            {summary.key_points.map((kp, idx) => (
-              <li key={idx}>{kp}</li>
-            ))}
-          </ul>
+          {summary.key_points && summary.key_points.length > 0 && (
+            <>
+              <h4 className="font-semibold mb-2">Key Points:</h4>
+              <ul className="list-disc list-inside text-slate-700 mb-4">
+                {summary.key_points.map((kp, idx) => (
+                  <li key={idx}>{kp}</li>
+                ))}
+              </ul>
+            </>
+          )}
 
-          <h4 className="font-semibold mb-2">Timestamps:</h4>
-          <ul className="list-disc list-inside text-slate-700">
-            {summary.timestamps.map((ts, idx) => (
-              <li key={idx}>
-                {ts.time} — {ts.point}
-              </li>
-            ))}
-          </ul>
+          {summary.timestamps && summary.timestamps.length > 0 && (
+            <>
+              <h4 className="font-semibold mb-2">Timestamps:</h4>
+              <ul className="list-disc list-inside text-slate-700">
+                {summary.timestamps.map((ts, idx) => (
+                  <li key={idx}>
+                    {ts.time} — {ts.point}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
 
-        <Button
-          onClick={onReset}
-          className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold"
-        >
-          Process Another
-        </Button>
+        {onReset && (
+          <Button
+            onClick={onReset}
+            className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold"
+          >
+            Process Another
+          </Button>
+        )}
       </div>
     );
   }
@@ -153,7 +138,7 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
         {statusText}
       </h3>
       <p className="text-slate-600">This may take a few moments</p>
-      <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
+      <div className="h-3 bg-gray-200 rounded-full overflow-hidden mt-4">
         <div
           className="h-full bg-gradient-to-r from-purple-500 to-indigo-600 transition-all"
           style={{ width: `${progress}%` }}
@@ -162,14 +147,6 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
       <p className="text-center text-sm text-gray-600 mt-2">
         {progress < 100 ? `Processing: ${progress}%` : "✅ Done!"}
       </p>
-      {progress === 100 && (
-        <button
-          onClick={onReset}
-          className="mt-4 px-4 cursor-pointer py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
-        >
-          Summarise another
-        </button>
-      )}
     </div>
   );
 };

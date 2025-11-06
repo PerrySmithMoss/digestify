@@ -1,23 +1,19 @@
 "use client";
 
 import React, { useState, useRef } from "react";
-import { Clock } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FileUpload } from "./file-upload";
-import { SummaryProgress } from "./summary-progress";
-
-type ProcessingState = "idle" | "processing" | "complete";
 
 export const UploadMediaForm: React.FC = () => {
   const [url, setUrl] = useState<string>(
     "https://www.youtube.com/watch?v=BPC7e8W8u18"
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [processingState, setProcessingState] =
-    useState<ProcessingState>("idle");
-  const [summaryId, setSummaryId] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -29,9 +25,6 @@ export const UploadMediaForm: React.FC = () => {
   const resetForm = () => {
     setUrl("");
     setSelectedFile(null);
-    setProcessingState("idle");
-    setSummaryId(null);
-
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -41,11 +34,10 @@ export const UploadMediaForm: React.FC = () => {
       return;
     }
 
-    setProcessingState("processing");
+    setIsSubmitting(true);
 
     try {
       const formData = new FormData();
-
       if (selectedFile) formData.append("file", selectedFile);
       else formData.append("media_url", url);
 
@@ -56,30 +48,19 @@ export const UploadMediaForm: React.FC = () => {
           body: formData,
         }
       );
-      const data = await res.json();
 
-      setSummaryId(data.id);
+      if (!res.ok) throw new Error("Failed to create summary");
+
+      const data = await res.json();
+      const summaryId = data.id;
+
+      router.push(`/summary/${summaryId}`);
     } catch (err) {
       console.error("Failed to create summary:", err);
-      alert("Failed to create summary");
+      alert("Failed to create summary. Please try again.");
+      setIsSubmitting(false);
     }
   };
-
-  if (summaryId) {
-    return <SummaryProgress summaryId={summaryId} onReset={resetForm} />;
-  }
-
-  if (processingState === "processing" && summaryId) {
-    return (
-      <div className="text-center py-16">
-        <Clock className="w-16 h-16 text-purple-500 mx-auto mb-4 animate-spin" />
-        <h3 className="text-xl font-semibold text-slate-800 mb-2">
-          Processing your content...
-        </h3>
-        <p className="text-slate-600">This may take a few moments</p>
-      </div>
-    );
-  }
 
   return (
     <div className="pt-10">
@@ -88,7 +69,6 @@ export const UploadMediaForm: React.FC = () => {
       <div className="mt-6">
         <Input
           type="text"
-          // e.g https://www.youtube.com/watch?v=BPC7e8W8u18
           placeholder="Or paste a YouTube, Vimeo, or audio link here..."
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -98,9 +78,18 @@ export const UploadMediaForm: React.FC = () => {
 
       <Button
         onClick={handleSummaryGeneration}
-        className="mt-6 bg-gradient-to-r w-full from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold tracking-wide uppercase hover:shadow-lg cursor-pointer"
+        disabled={isSubmitting}
+        className="mt-6 bg-gradient-to-r w-full from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold tracking-wide uppercase hover:shadow-lg cursor-pointer disabled:opacity-70"
       >
-        Generate Summary
+        {isSubmitting ? "Processing..." : "Generate Summary"}
+      </Button>
+
+      <Button
+        variant="ghost"
+        onClick={resetForm}
+        className="mt-2 w-full tracking-wide cursor-pointer"
+      >
+        Reset
       </Button>
 
       <Input
