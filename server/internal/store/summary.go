@@ -40,7 +40,7 @@ func (s *SummaryStore) GetSummaryByID(ctx context.Context, summaryId uuid.UUID) 
 			model_version,
 			user_rating,
 			user_feedback,
-			is_favorite,
+			is_favourite,
 			is_shared,
 			share_token,
 			created_at,
@@ -126,7 +126,8 @@ func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL stri
 }
 
 func (r *SummaryStore) GetLatestCompletedSummary(ctx context.Context, contentItemID uuid.UUID, summaryType string) (*model.Summary, error) {
-	var s model.Summary
+	var summary model.Summary
+
 	err := r.db.QueryRowContext(ctx, `
 		SELECT id, content_item_id, summary_text, key_points, timestamps, status, created_at
 		FROM summaries
@@ -134,7 +135,7 @@ func (r *SummaryStore) GetLatestCompletedSummary(ctx context.Context, contentIte
 		ORDER BY created_at DESC
 		LIMIT 1;
 	`, contentItemID, summaryType).Scan(
-		&s.ID, &s.ContentItemID, &s.SummaryText, &s.KeyPoints, &s.Timestamps, &s.Status, &s.CreatedAt,
+		&summary.ID, &summary.ContentItemID, &summary.SummaryText, &summary.KeyPoints, &summary.Timestamps, &summary.Status, &summary.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -142,7 +143,8 @@ func (r *SummaryStore) GetLatestCompletedSummary(ctx context.Context, contentIte
 		}
 		return nil, err
 	}
-	return &s, nil
+
+	return &summary, nil
 }
 
 func (s *SummaryStore) CreateSummary(ctx context.Context, contentItemID uuid.UUID, userID *uuid.UUID, summaryType string) (uuid.UUID, error) {
