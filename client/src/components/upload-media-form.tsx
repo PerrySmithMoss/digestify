@@ -74,6 +74,11 @@ export const UploadMediaForm: React.FC = () => {
           onChange={(e) => setUrl(e.target.value)}
           className="text-center py-6 text-lg border-2 focus:border-purple-500 transition-colors"
         />
+        <p className="text-sm text-center text-slate-600 mt-2">
+          Free users can summarise videos and audio up to{" "}
+          <strong className="font-bold">10 minutes</strong>. Longer content
+          requires a paid plan.
+        </p>
       </div>
 
       <Button

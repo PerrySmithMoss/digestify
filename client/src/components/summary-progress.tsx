@@ -26,6 +26,7 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(
     initialData?.error || null
   );
+  const [showFreeLimitMessage, setShowFreeLimitMessage] = useState(false);
 
   useEffect(() => {
     if (!summaryId) return;
@@ -37,11 +38,20 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
     );
 
     evtSource.onmessage = (event) => {
-      const data = JSON.parse(event.data) as SummaryData;
+      const data = JSON.parse(event.data) as SummaryData & { code?: string };
+
+      if (data.status === "error" || data.error) {
+        setState("error");
+        setErrorMsg(data.error || "Something went wrong.");
+
+        if (data.code === "FREE_LIMIT_EXCEEDED") {
+          setShowFreeLimitMessage(true);
+        }
+        return;
+      }
 
       if (data.progress !== undefined) setProgress(data.progress);
       if (data.status) setState(data.status);
-      if (data.error) setErrorMsg(data.error);
       if (data.summary_text) setSummary(data);
     };
 
@@ -58,13 +68,22 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
       <div className="text-center py-16">
         <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
         <h3 className="text-xl font-semibold text-slate-800 mb-2">Error</h3>
-        <p className="text-slate-600 mb-6">
-          {errorMsg || "Something went wrong."}
-        </p>
+        <p className="text-slate-600 mb-6">{errorMsg}</p>
+
+        {showFreeLimitMessage && (
+          <div className="mt-4 p-4 bg-yellow-50 rounded-md border-l-4 border-yellow-400 text-yellow-800">
+            This video exceeded the free limit.{" "}
+            <a href="/pricing" className="underline font-semibold">
+              Upgrade to Premium
+            </a>{" "}
+            for full-length summaries.
+          </div>
+        )}
+
         {onReset && (
           <Button
             onClick={onReset}
-            className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold"
+            className="bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white px-12 py-6 text-lg font-semibold mt-6"
           >
             Try Again
           </Button>

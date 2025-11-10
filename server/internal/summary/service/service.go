@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -22,6 +23,10 @@ var (
 	ErrSummaryNotFound = errors.New("summary not found")
 )
 
+const (
+	FREE_USER_MAX_DURATION = 10 * time.Minute
+)
+
 type SummaryService struct {
 	Repo           store.SummariesRepository
 	Publisher      mqhelpers.Publisher
@@ -35,7 +40,7 @@ func NewSummaryService(
 	repo store.SummariesRepository,
 	pub mqhelpers.Publisher,
 	transcriber transcribers.Transcriber,
-	summarizer summarisers.Summariser,
+	summariser summarisers.Summariser,
 	inspector media.MediaInspector,
 	redisClient *redis.Client,
 ) *SummaryService {
@@ -46,7 +51,7 @@ func NewSummaryService(
 		Repo:           repo,
 		Publisher:      pub,
 		Transcriber:    transcriber,
-		Summariser:     summarizer,
+		Summariser:     summariser,
 		MediaInspector: inspector,
 		RedisClient:    redisClient,
 	}
@@ -92,6 +97,7 @@ func (s *SummaryService) PublishProgress(ctx context.Context, summaryID uuid.UUI
 		"key_points":   keyPoints,
 		"timestamps":   timestamps,
 	}
+	log.Printf("PublishProgress: %v", event)
 
 	// Persist the latest progress
 	data, _ := json.Marshal(event)
@@ -105,6 +111,39 @@ func (s *SummaryService) PublishProgress(ctx context.Context, summaryID uuid.UUI
 	}
 }
 
+func (s *SummaryService) publishFailure(ctx context.Context, summaryID uuid.UUID, message string, code ...string) {
+	event := map[string]interface{}{
+		"status": "failed",
+		"error":  message,
+	}
+
+	if len(code) > 0 {
+		event["code"] = code[0]
+	}
+
+	data, _ := json.Marshal(event)
+
+	if err := s.RedisClient.RDB.Set(ctx, "summary:"+summaryID.String(), data, 2*time.Hour).Err(); err != nil {
+		log.Printf("[Job %s] Failed to set failure event in Redis: %v", summaryID, err)
+	}
+
+	if err := s.RedisClient.PublishSummaryProgress(ctx, summaryID, event); err != nil {
+		log.Printf("[Job %s] Failed to publish failure event: %v", summaryID, err)
+	}
+}
+
+func (s *SummaryService) failJob(ctx context.Context, summaryID uuid.UUID, message string, err error, code ...string) error {
+	s.Repo.FailSummary(ctx, summaryID, message)
+
+	s.publishFailure(ctx, summaryID, message, code...)
+
+	if err != nil {
+		return fmt.Errorf("%s: %w", message, err)
+	}
+
+	return fmt.Errorf("%s", message)
+}
+
 func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) error {
 	jobCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
@@ -115,9 +154,10 @@ func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) e
 	if strings.HasPrefix(job.MediaURL, "https://www.youtube.com") || strings.HasPrefix(job.MediaURL, "https://youtu.be") {
 		tmpFile, tmpDir, err := media.DownloadYouTube(job.MediaURL)
 		if err != nil {
-			log.Printf("[Job %s] Failed to download YouTube video: %v", job.SummaryID, err)
-			return s.Repo.FailSummary(jobCtx, job.SummaryID, "Failed to download media")
+			log.Printf("[Job %s] Error downloading YouTube media: %v", job.SummaryID, err)
+			return s.failJob(jobCtx, job.SummaryID, "Failed to download media", err)
 		}
+
 		mediaPath = tmpFile
 		jobTmpDir = tmpDir
 		cleanup = true
@@ -126,10 +166,8 @@ func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) e
 		cleanup = false
 	}
 
-	// Cleanup temp folders
 	defer func() {
 		if cleanup {
-			log.Printf("[Job %s] Cleaning up temp folder: %s", job.SummaryID, jobTmpDir)
 			if err := media.CleanupTempDir(jobTmpDir); err != nil {
 				log.Printf("[Job %s] Failed to clean temp folder: %v", job.SummaryID, err)
 			} else {
@@ -138,48 +176,48 @@ func (s *SummaryService) HandleSummaryJob(ctx context.Context, job SummaryJob) e
 		}
 	}()
 
-	log.Printf("[Job %s] mediaPath: %s", job.SummaryID, mediaPath)
-
-	// --- Step 1: Inspect media ---
 	duration, err := s.MediaInspector.GetDuration(jobCtx, mediaPath)
 	if err != nil {
-		log.Printf("[Job %s] Failed to inspect media: %v", job.SummaryID, err)
-		return s.Repo.FailSummary(jobCtx, job.SummaryID, "Failed to inspect media duration")
+		log.Printf("[Job %s] Error inspecting media: %v", job.SummaryID, err)
+		return s.failJob(jobCtx, job.SummaryID, "Failed to inspect media duration", err)
 	}
 	log.Printf("[Job %s] duration %s", job.SummaryID, duration)
 
-	// Limit free users
-	if job.UserID == nil && duration > 10*time.Minute {
-		return s.Repo.FailSummary(jobCtx, job.SummaryID, "Only paid users can summarise videos longer than 10 minutes")
+	if job.UserID == nil && duration > FREE_USER_MAX_DURATION {
+		return s.failJob(
+			jobCtx,
+			job.SummaryID,
+			fmt.Sprintf(
+				"Only paid users can summarise videos longer than %d minutes",
+				int(FREE_USER_MAX_DURATION.Minutes()),
+			),
+			nil,
+			"FREE_LIMIT_EXCEEDED",
+		)
 	}
-
 	s.PublishProgress(jobCtx, job.SummaryID, 10, "", nil, nil)
 
-	// --- Step 2: Transcription ---
 	transcript, err := s.Transcriber.Transcribe(jobCtx, mediaPath)
 	if err != nil {
-		log.Printf("[Job %s] Transcription failed: %v", job.SummaryID, err)
-		return s.Repo.FailSummary(jobCtx, job.SummaryID, "Failed to transcribe media")
+		log.Printf("[Job %s] Error transcribing media: %v", job.SummaryID, err)
+		return s.failJob(jobCtx, job.SummaryID, "Failed to transcribe media", err)
 	}
 	s.PublishProgress(jobCtx, job.SummaryID, 40, "", nil, nil)
 
-	// --- Step 3: Summarisation ---
 	summary, err := s.Summariser.Generate(jobCtx, transcript)
 	if err != nil {
-		log.Printf("[Job %s] Summarisation failed: %v", job.SummaryID, err)
-		return s.Repo.FailSummary(jobCtx, job.SummaryID, "Failed to summarise transcript")
+		log.Printf("[Job %s] Error generating summary: %v", job.SummaryID, err)
+		return s.failJob(jobCtx, job.SummaryID, "Failed to summarise transcript", err)
 	}
 	s.PublishProgress(jobCtx, job.SummaryID, 80, "", nil, nil)
 
-	// --- Step 4: Save summary ---
 	if err := s.Repo.CompleteSummary(jobCtx, job.SummaryID, summary.SummaryText,
 		map[string]interface{}{"points": summary.KeyPoints},
 		map[string]interface{}{"timestamps": summary.Timestamps}); err != nil {
-		log.Printf("[Job %s] Failed to save summary: %v", job.SummaryID, err)
-		return err
+		log.Printf("[Job %s] Error saving summary: %v", job.SummaryID, err)
+		return s.failJob(jobCtx, job.SummaryID, "Failed to save summary", err)
 	}
 
 	s.PublishProgress(jobCtx, job.SummaryID, 100, summary.SummaryText, summary.KeyPoints, summary.Timestamps)
-	log.Printf("[Job %s] Summary job completed successfully", job.SummaryID)
 	return nil
 }
