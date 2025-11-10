@@ -29,6 +29,7 @@ export const SummaryProgress: React.FC<SummaryProgressProps> = ({
 
   useEffect(() => {
     if (!summaryId) return;
+    
     if (state === "completed" && summary?.summary_text) return;
 
     const evtSource = new EventSource(

@@ -3,13 +3,15 @@ package http
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/PerrySmithMoss/digestify/internal/cache/redis"
+	"github.com/PerrySmithMoss/digestify/internal/summary/model"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service"
 	"github.com/PerrySmithMoss/digestify/internal/summary/service/media"
+	"github.com/PerrySmithMoss/digestify/pkg/hashing"
 	"github.com/PerrySmithMoss/digestify/pkg/httphelpers"
 	"github.com/google/uuid"
 )
@@ -118,19 +120,15 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 	// TODO: add auth
 	var userID *uuid.UUID = nil // guest users for now
 
+	// handle uploads
 	if file != nil {
 		defer file.Close()
-
 		var err error
 		mediaURL, err = media.SaveTempFile(file, header)
 		if err != nil {
 			httphelpers.WriteJSONError(w, http.StatusInternalServerError, "failed to save uploaded file")
 			return
 		}
-		/*
-		 Once the worker has processed the job inside HandleSummaryJob,
-		 the temp file is then cleaned up.
-		*/
 	}
 
 	source := "url"
@@ -138,17 +136,48 @@ func (h *Handler) handleCreateSummary(w http.ResponseWriter, r *http.Request) {
 		source = "upload"
 	}
 
-	// Default content type – we will probably want to change this to
-	// actually detect the type of content
+	// default content type
 	contentType := "video"
 
+	isPublic := strings.Contains(mediaURL, "youtube.com") ||
+		strings.Contains(mediaURL, "youtu.be") ||
+		strings.Contains(mediaURL, "vimeo.com")
+
+	// try cache first
+	if isPublic {
+		cacheKey := "summary:cache:" + hashing.HashString(mediaURL)
+		if cachedJSON, err := h.RedisClient.RDB.Get(ctx, cacheKey).Result(); err == nil && cachedJSON != "" {
+			var cached model.Summary
+			if json.Unmarshal([]byte(cachedJSON), &cached) == nil && cached.Status == "completed" {
+				httphelpers.WriteJSON(w, http.StatusOK, cached)
+				return
+			}
+		}
+	}
+
+	// check for existing summary
 	contentItemID, err := h.SummaryService.Repo.GetOrCreateContentItem(ctx, mediaURL, userID, source, contentType)
 	if err != nil {
-		log.Printf("err: %s", err)
 		httphelpers.WriteJSONError(w, http.StatusInternalServerError, "failed to create content item")
 		return
 	}
 
+	existingSummary, err := h.SummaryService.Repo.GetLatestCompletedSummary(ctx, contentItemID, summaryType)
+
+	if err == nil && existingSummary != nil && existingSummary.Status == "completed" {
+		// populate cache for public videos
+		if isPublic {
+			cacheKey := "summary:cache:" + hashing.HashString(mediaURL)
+			if data, err := json.Marshal(existingSummary); err == nil {
+				h.RedisClient.RDB.Set(ctx, cacheKey, data, 24*time.Hour)
+			}
+		}
+
+		httphelpers.WriteJSON(w, http.StatusOK, existingSummary)
+		return
+	}
+
+	//  no cache or existing summary, create a new one
 	summaryID, err := h.SummaryService.Repo.CreateSummary(ctx, contentItemID, userID, summaryType)
 	if err != nil {
 		httphelpers.WriteJSONError(w, http.StatusInternalServerError, "failed to create summary")

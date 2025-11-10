@@ -69,6 +69,11 @@ func main() {
 	summarySvc := service.NewSummaryService(summaryRepo, nil, transcriber, summariser, inspector, redisClient)
 
 	// --- Consume ---
+	_, err = ch.QueueDeclare("summarise-tasks", true, false, false, false, nil)
+	if err != nil {
+		log.Fatalf("Failed to declare queue: %v", err)
+	}
+
 	err = consumer.Start("summarise-tasks", func(body []byte) error {
 		var job service.SummaryJob
 		if err := json.Unmarshal(body, &job); err != nil {

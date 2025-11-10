@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/PerrySmithMoss/digestify/internal/summary"
 	"github.com/PerrySmithMoss/digestify/internal/summary/model"
+	"github.com/PerrySmithMoss/digestify/pkg/hashing"
 	"github.com/google/uuid"
 )
 
@@ -92,8 +92,7 @@ func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL stri
 	defer cancel()
 
 	// compute a hash for deduplication (e.g., SHA256 of URL)
-	hash := sha256.Sum256([]byte(mediaURL))
-	hashStr := fmt.Sprintf("%x", hash[:])
+	hashStr := hashing.HashString(mediaURL)
 
 	var contentID uuid.UUID
 
@@ -124,6 +123,26 @@ func (s *SummaryStore) GetOrCreateContentItem(ctx context.Context, mediaURL stri
 	}
 
 	return contentID, nil
+}
+
+func (r *SummaryStore) GetLatestCompletedSummary(ctx context.Context, contentItemID uuid.UUID, summaryType string) (*model.Summary, error) {
+	var s model.Summary
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id, content_item_id, summary_text, key_points, timestamps, status, created_at
+		FROM summaries
+		WHERE content_item_id = $1 AND summary_type = $2 AND status = 'completed'
+		ORDER BY created_at DESC
+		LIMIT 1;
+	`, contentItemID, summaryType).Scan(
+		&s.ID, &s.ContentItemID, &s.SummaryText, &s.KeyPoints, &s.Timestamps, &s.Status, &s.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &s, nil
 }
 
 func (s *SummaryStore) CreateSummary(ctx context.Context, contentItemID uuid.UUID, userID *uuid.UUID, summaryType string) (uuid.UUID, error) {
