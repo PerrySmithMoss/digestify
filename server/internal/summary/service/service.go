@@ -97,7 +97,6 @@ func (s *SummaryService) PublishProgress(ctx context.Context, summaryID uuid.UUI
 		"key_points":   keyPoints,
 		"timestamps":   timestamps,
 	}
-	log.Printf("PublishProgress: %v", event)
 
 	// Persist the latest progress
 	data, _ := json.Marshal(event)
